@@ -1,0 +1,28 @@
+import { timingSafeEqual, randomUUID } from 'node:crypto';
+const base='https://apitest.turn14.com';
+let token, expires=0, pending;
+const response=(statusCode,data)=>({statusCode,headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify(data)});
+const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+async function upstream(path,options={}){
+ const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(18000)});
+ const raw=await r.text(); let data; try{data=JSON.parse(raw)}catch{data={message:raw.slice(0,2000)}}
+ if(!r.ok)throw Object.assign(fail(`Turn14 HTTP ${r.status}`,r.status),{details:path==='/v1/token'?undefined:data}); return data;
+}
+async function auth(){if(token&&Date.now()<expires)return token;if(!pending)pending=(async()=>{const d=await upstream('/v1/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:process.env.TURN14_CLIENT_ID,client_secret:process.env.TURN14_CLIENT_SECRET})});if(!d.access_token||!Number.isFinite(d.expires_in))throw fail('Respuesta OAuth inesperada',502);token=d.access_token;expires=Date.now()+Math.max(0,d.expires_in-60)*1000;return token;})().finally(()=>pending=null);return pending;}
+async function api(path,body){for(let i=0;i<2;i++){const t=await auth();try{return await upstream(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});}catch(e){if(e.status!==401||i)throw e;token=null;expires=0;}}}
+const id=v=>{v=String(v??'').trim();if(!/^\d+G?$/i.test(v))throw fail('ID inválido');return v;};
+const field=(v,n,max,required=true)=>{v=String(v??'').trim();if((required&&!v)||v.length>max)throw fail(`Campo inválido: ${n}`);return v;};
+export async function handler(event){
+ if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});
+ const secret=process.env.MANAGER_PASSWORD;if(!secret||secret.length<16||!process.env.TURN14_CLIENT_ID||!process.env.TURN14_CLIENT_SECRET)return response(503,{error:'Configura las tres variables de entorno; contraseña de 16 caracteres mínimo.'});
+ const supplied=Buffer.from(event.headers['x-manager-password']||'');const expected=Buffer.from(secret);if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return response(401,{error:'Acceso denegado'});
+ try{if((event.body||'').length>16000)throw fail('Solicitud demasiado grande');const b=JSON.parse(event.body||'{}');let data;
+ switch(b.action){
+ case 'connect':await auth();data={connected:true,environment:'testing',expiresAt:new Date(expires).toISOString()};break;
+ case 'brands':case 'locations':case 'shipping':data=await api('/v1/'+b.action);break;
+ case 'catalog':{const page=Number(b.page||1);if(!Number.isSafeInteger(page)||page<1)throw fail('Página inválida');data=await api(`/v1/items/brand/${id(b.brand)}?page=${page}`);break;}
+ case 'item':{const x=id(b.id);data={};for(const [k,p] of Object.entries({item:`items/${x}`,pricing:`pricing/${x}`,inventory:`inventory/${x}`,media:`items/data/${x}`,fitment:`items/fitment/${x}`})){try{data[k]=await api('/v1/'+p)}catch(e){data[k]={error:e.message,details:e.details};if(e.status===429)break;}}break;}
+ case 'quote':{const q=Number(b.quantity);if(!Number.isInteger(q)||q<1||q>100)throw fail('Cantidad inválida');const zip=field(b.zip,'ZIP',5);if(!/^\d{5}$/.test(zip))throw fail('ZIP inválido');const recipient={name:field(b.name,'nombre',35),address:field(b.address,'dirección',35),address_2:field(b.address2,'dirección 2',35,false),city:field(b.city,'ciudad',30),state:'',country:'PR',zip,phone_number:field(b.phone,'teléfono',25),is_shop_address:false};data=await api('/v1/quote',{data:{environment:'testing',po_number:'ASRTEST-'+randomUUID().slice(0,12),sales_source:1,locations:[{location:'default',combine_in_out_stock:false,items:[{item_identifier:id(b.id),item_identifier_type:'item_id',quantity:q}]}],recipient}});break;}
+ default:throw fail('Operación no permitida');}
+ return response(200,{data});}catch(e){return response(e.status||500,{error:e.message,details:e.details});}
+}
