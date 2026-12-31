@@ -13,19 +13,33 @@ async function auth(){if(token&&Date.now()<expires)return token;if(!pending)pend
 async function api(path,body){for(let i=0;i<2;i++){const t=await auth();try{return await upstream(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});}catch(e){if(e.status!==401||i)throw e;token=null;expires=0;}}}
 const id=v=>{v=String(v??'').trim();if(!/^\d+G?$/i.test(v))throw fail('ID inválido');return v;};
 const field=(v,n,max,required=true)=>{v=String(v??'').trim();if((required&&!v)||v.length>max)throw fail(`Campo inválido: ${n}`);return v;};
+function databaseDiagnostic(e,stage){
+ const known={ '28P01':'Autenticación rechazada', '28000':'Autorización rechazada', '42501':'Permisos insuficientes', '3D000':'Base de datos inexistente', '42P01':'Tabla no encontrada', '42704':'Objeto no encontrado', '53300':'Límite de conexiones', '57014':'Consulta cancelada o timeout', '08P01':'Error de protocolo', '08006':'Fallo de conexión', 'ENOTFOUND':'Host no encontrado', 'EAI_AGAIN':'Error DNS temporal', 'ECONNREFUSED':'Conexión rechazada', 'ECONNRESET':'Conexión interrumpida', 'ETIMEDOUT':'Tiempo de conexión agotado', 'SELF_SIGNED_CERT_IN_CHAIN':'Cadena TLS no confiable', 'DEPTH_ZERO_SELF_SIGNED_CERT':'Certificado autofirmado no confiable', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':'No se pudo verificar certificado TLS', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY':'Emisor TLS no confiable', 'CERT_HAS_EXPIRED':'Certificado TLS vencido', 'ERR_TLS_CERT_ALTNAME_INVALID':'Nombre del certificado TLS no coincide' };
+ const code=Object.hasOwn(known,e?.code)?e.code:'UNKNOWN';
+ const timeout=code==='UNKNOWN'&&/timeout|timed out/i.test(String(e?.message||''));
+ return {stage,code:timeout?'TIMEOUT':code,diagnosis:timeout?'Tiempo de espera agotado':known[code]||'Error no clasificado; revisar configuración del pooler y conexión'};
+}
 async function databaseStatus(){
  const url=process.env.CATALOG_DATABASE_URL;
  if(!url)throw fail('Falta CATALOG_DATABASE_URL',503);
- const client=new pg.Client({connectionString:url,connectionTimeoutMillis:7000,statement_timeout:7000,query_timeout:8000,ssl:{rejectUnauthorized:true}});
+ let client,stage='configuration';
  try{
- await client.connect();
- await client.query('BEGIN READ ONLY');
+ const parsed=new URL(url);
+ if(!['postgresql:','postgres:'].includes(parsed.protocol)||!parsed.hostname||!parsed.username||!parsed.password||parsed.search||parsed.hash)throw Object.assign(new Error('Configuración inválida'),{safeConfiguration:true});
+ client=new pg.Client({connectionString:url,connectionTimeoutMillis:7000,statement_timeout:7000,query_timeout:8000,ssl:{rejectUnauthorized:true}});
+ stage='connect'; await client.connect();
+ stage='begin_read_only'; await client.query('BEGIN READ ONLY');
+ stage='permissions';
  const {rows:[r]}=await client.query(`SELECT current_user = 'catalog_sync_probe' AS restricted_role, current_setting('transaction_read_only') = 'on' AS read_only, has_schema_privilege(current_user,'catalog','USAGE') AS catalog_access, has_table_privilege(current_user,'catalog.brands','SELECT') AS brands_access, has_table_privilege(current_user,'catalog.brands','INSERT') AS brands_insert, has_schema_privilege(current_user,'catalog_private','USAGE') AS private_access`);
- if(!r.restricted_role||!r.read_only||!r.catalog_access||!r.brands_access||r.brands_insert||r.private_access)throw fail('Permisos de conexión inesperados',503);
- await client.query('SELECT id FROM catalog.brands LIMIT 1');
- await client.query('ROLLBACK');
+ if(!r.restricted_role||!r.read_only||!r.catalog_access||!r.brands_access||r.brands_insert||r.private_access)throw Object.assign(fail('Permisos de conexión inesperados',503),{details:{stage,code:'PERMISSION_CHECK',checks:r}});
+ stage='read_brands'; await client.query('SELECT id FROM catalog.brands LIMIT 1');
+ stage='rollback'; await client.query('ROLLBACK');
  return {connected:true,...r,environment:'database_probe',writes_enabled:false};
- }catch(e){if(e.status)throw e;throw fail('No se pudo verificar Supabase. Revisa conexión, TLS y permisos.',503);}finally{await client.end().catch(()=>{});}
+ }catch(e){
+ const details=e?.details?.code==='PERMISSION_CHECK'?e.details:stage==='configuration'?{stage,code:'INVALID_CONFIGURATION',diagnosis:'Revisar URI PostgreSQL; no incluir parámetros ni fragmentos'}:databaseDiagnostic(e,stage);
+ console.warn('catalog_database_diagnostic',JSON.stringify(details));
+ throw Object.assign(fail('No se pudo verificar Supabase: '+(details.diagnosis||'Permisos inesperados'),503),{details});
+ }finally{if(client)await client.end().catch(()=>{});}
 }
 export async function handler(event){
  if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});

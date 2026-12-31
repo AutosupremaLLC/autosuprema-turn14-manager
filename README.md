@@ -13,3 +13,6 @@ Pruebas locales: `node --check netlify/functions/api.mjs`; Netlify CLI opcional 
 
 ## V0.2 — conexión central (fase 1)
 Configurar CATALOG_DATABASE_URL únicamente en Netlify Functions, usando el usuario dedicado catalog_sync_probe y el pooler de sesión de Supabase con TLS verificado. No usar postgres ni service_role. El botón Probar Supabase verifica permisos y ejecuta una lectura limitada; no importa datos. Requiere la creación previa del rol y política RLS indicados en el chat. Las pruebas anteriores siguen usando el sandbox del proveedor. No se ha probado una conexión remota desde este paquete.
+
+## V0.2.1
+Diagnóstico de Supabase por etapa y códigos permitidos. No registra URI, contraseña ni mensajes originales de PostgreSQL. TLS estricto; URI sin parámetros ni fragmentos. Sin cambios de SQL ni importaciones.
