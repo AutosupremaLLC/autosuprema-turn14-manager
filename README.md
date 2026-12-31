@@ -10,3 +10,6 @@ Prototipo privado para Netlify Functions. Solo sandbox; no endpoint de órdenes.
 Token en memoria por instancia de función, renovado al expirar o recibir 401. Sin reintentos automáticos en 429. Contraseña compartida solo para prueba privada; antes de producción agregar autenticación individual, rate limiting persistente y controles de acceso. No publicar URL ni costos. No se persiste historial ni catálogo. No integración Wix/AMS. El sandbox puede tener datos distintos de producción.
 
 Pruebas locales: `node --check netlify/functions/api.mjs`; Netlify CLI opcional para ejecución local con variables configuradas. No se ha realizado llamada real a Turn14.
+
+## V0.2 — conexión central (fase 1)
+Configurar CATALOG_DATABASE_URL únicamente en Netlify Functions, usando el usuario dedicado catalog_sync_probe y el pooler de sesión de Supabase con TLS verificado. No usar postgres ni service_role. El botón Probar Supabase verifica permisos y ejecuta una lectura limitada; no importa datos. Requiere la creación previa del rol y política RLS indicados en el chat. Las pruebas anteriores siguen usando el sandbox del proveedor. No se ha probado una conexión remota desde este paquete.

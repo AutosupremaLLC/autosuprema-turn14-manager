@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
 const base='https://apitest.turn14.com';
 let token, expires=0, pending;
@@ -12,12 +13,27 @@ async function auth(){if(token&&Date.now()<expires)return token;if(!pending)pend
 async function api(path,body){for(let i=0;i<2;i++){const t=await auth();try{return await upstream(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});}catch(e){if(e.status!==401||i)throw e;token=null;expires=0;}}}
 const id=v=>{v=String(v??'').trim();if(!/^\d+G?$/i.test(v))throw fail('ID inválido');return v;};
 const field=(v,n,max,required=true)=>{v=String(v??'').trim();if((required&&!v)||v.length>max)throw fail(`Campo inválido: ${n}`);return v;};
+async function databaseStatus(){
+ const url=process.env.CATALOG_DATABASE_URL;
+ if(!url)throw fail('Falta CATALOG_DATABASE_URL',503);
+ const client=new pg.Client({connectionString:url,connectionTimeoutMillis:7000,statement_timeout:7000,query_timeout:8000,ssl:{rejectUnauthorized:true}});
+ try{
+ await client.connect();
+ await client.query('BEGIN READ ONLY');
+ const {rows:[r]}=await client.query(`SELECT current_user = 'catalog_sync_probe' AS restricted_role, current_setting('transaction_read_only') = 'on' AS read_only, has_schema_privilege(current_user,'catalog','USAGE') AS catalog_access, has_table_privilege(current_user,'catalog.brands','SELECT') AS brands_access, has_table_privilege(current_user,'catalog.brands','INSERT') AS brands_insert, has_schema_privilege(current_user,'catalog_private','USAGE') AS private_access`);
+ if(!r.restricted_role||!r.read_only||!r.catalog_access||!r.brands_access||r.brands_insert||r.private_access)throw fail('Permisos de conexión inesperados',503);
+ await client.query('SELECT id FROM catalog.brands LIMIT 1');
+ await client.query('ROLLBACK');
+ return {connected:true,...r,environment:'database_probe',writes_enabled:false};
+ }catch(e){if(e.status)throw e;throw fail('No se pudo verificar Supabase. Revisa conexión, TLS y permisos.',503);}finally{await client.end().catch(()=>{});}
+}
 export async function handler(event){
  if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});
  const secret=process.env.MANAGER_PASSWORD;if(!secret||secret.length<16||!process.env.TURN14_CLIENT_ID||!process.env.TURN14_CLIENT_SECRET)return response(503,{error:'Configura las tres variables de entorno; contraseña de 16 caracteres mínimo.'});
  const supplied=Buffer.from(event.headers['x-manager-password']||'');const expected=Buffer.from(secret);if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return response(401,{error:'Acceso denegado'});
  try{if((event.body||'').length>16000)throw fail('Solicitud demasiado grande');const b=JSON.parse(event.body||'{}');let data;
  switch(b.action){
+ case 'database':data=await databaseStatus();break;
  case 'connect':await auth();data={connected:true,environment:'testing',expiresAt:new Date(expires).toISOString()};break;
  case 'brands':case 'locations':case 'shipping':data=await api('/v1/'+b.action);break;
  case 'catalog':{const page=Number(b.page||1);if(!Number.isSafeInteger(page)||page<1)throw fail('Página inválida');data=await api(`/v1/items/brand/${id(b.brand)}?page=${page}`);break;}
