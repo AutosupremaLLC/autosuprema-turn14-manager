@@ -1,3 +1,4 @@
+import { bulk } from './bulk.mjs';
 import { normalizeBrands, summarizeBrands } from './brand-sync.mjs';
 import pg from 'pg';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
@@ -10,7 +11,7 @@ const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 async function upstream(path,options={}){
  const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(18000)});
  const raw=await r.text(); let data; try{data=JSON.parse(raw)}catch{data={message:raw.slice(0,2000)}}
- if(!r.ok)throw Object.assign(fail(`Turn14 HTTP ${r.status}`,r.status),{details:path==='/v1/token'?undefined:data}); return data;
+ if(!r.ok)throw Object.assign(fail(`Turn14 HTTP ${r.status}`,r.status),{retryAfter:(()=>{const h=r.headers.get('retry-after');return h?Math.max(0,Math.ceil(/^\d+$/.test(h)?Number(h):(Date.parse(h)-Date.now())/1000))||0:0})(),details:path==='/v1/token'?undefined:data}); return data;
 }
 async function auth(){if(token&&Date.now()<expires)return token;if(!pending)pending=(async()=>{const d=await upstream('/v1/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:process.env.TURN14_CLIENT_ID,client_secret:process.env.TURN14_CLIENT_SECRET})});if(!d.access_token||!Number.isFinite(d.expires_in))throw fail('Respuesta OAuth inesperada',502);token=d.access_token;expires=Date.now()+Math.max(0,d.expires_in-60)*1000;return token;})().finally(()=>pending=null);return pending;}
 async function api(path,body){for(let i=0;i<2;i++){const t=await auth();try{return await upstream(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});}catch(e){if(e.status!==401||i)throw e;token=null;expires=0;}}}
@@ -86,11 +87,18 @@ async function writer(action,rows,brand,page){
  stage='commit';committing=true;await client.query('COMMIT');return {...result,committed:true};
  }catch(e){if(client&&!committing)await client.query('ROLLBACK').catch(()=>{});const details=databaseDiagnostic(e,stage);throw Object.assign(fail(committing?'Resultado de COMMIT incierto; verificar antes de repetir':'Prueba o sincronización no completada',503),{details});}finally{if(client)await client.end().catch(()=>{});}
 }
+async function bulkConnect(){
+ const url=process.env.CATALOG_SYNC_DATABASE_URL;if(!url)throw fail('Falta CATALOG_SYNC_DATABASE_URL',503);
+ const parsed=new URL(url);if(parsed.search||parsed.hash||!['postgres:','postgresql:'].includes(parsed.protocol))throw fail('URI inválida',503);
+ const c=new pg.Client({connectionString:url,connectionTimeoutMillis:5000,statement_timeout:12000,query_timeout:14000,ssl:{ca:supabaseCA,rejectUnauthorized:true,servername:parsed.hostname}});
+ try{await c.connect();const {rows:[r]}=await c.query("SELECT current_user='catalog_sync_writer' AS ok");if(!r.ok)throw fail('Rol inesperado',503);return c;}catch(e){await c.end().catch(()=>{});throw fail('Conexión Writer no disponible',503);}
+}
 export async function handler(event){
  if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});
  const secret=process.env.MANAGER_PASSWORD;if(!secret||secret.length<16||!process.env.TURN14_CLIENT_ID||!process.env.TURN14_CLIENT_SECRET)return response(503,{error:'Configura las tres variables de entorno; contraseña de 16 caracteres mínimo.'});
  const supplied=Buffer.from(event.headers['x-manager-password']||'');const expected=Buffer.from(secret);if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return response(401,{error:'Acceso denegado'});
  try{if((event.body||'').length>16000)throw fail('Solicitud demasiado grande');const b=JSON.parse(event.body||'{}');let data;
+ if(typeof b.action==='string'&&b.action.startsWith('bulk_')){try{return response(200,{data:await bulk(b,{connect:bulkConnect,api,fail})});}catch(e){return response(e.status||503,{error:e.status?e.message:'Operación bulk no confirmada; actualizar estado antes de repetir',details:{code:e.code||'BULK_ERROR'}});}}
  switch(b.action){
  case 'writer_status':case 'writer_test':data=await writer(b.action);break;
  case 'brand_preview':case 'brand_sync':{const rows=normalizeBrands(await api('/v1/brands'));if(b.action==='brand_preview'){data={...summarizeBrands(rows),environment:'test',brands:rows.map(({raw_data,...r})=>r)};break;}if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');data=await writer('brand_sync',rows);break;}

@@ -1,0 +1,23 @@
+export async function bulk(b,{connect,api,fail}){
+ const rpc=async(name,args=[])=>{const c=await connect();try{return (await c.query(`SELECT catalog_private.${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) AS result`,args)).rows[0].result;}finally{await c.end().catch(()=>{});}};
+ const status=()=>rpc('bulk_manager_status');
+ if(b.action==='bulk_status')return status();
+ if(b.action==='bulk_diagnostic'){
+ const a=await connect();let c;try{c=await connect();await Promise.all([a.query('BEGIN'),c.query('BEGIN')]);const results=await Promise.all([a.query('SELECT pg_backend_pid() pid,current_user AS role,pg_sleep(1)'),c.query('SELECT pg_backend_pid() pid,current_user AS role,pg_sleep(1)')]);const rows=results.map(x=>x.rows[0]);return {sessions:rows,independent:rows[0].pid!==rows[1].pid,scope:'connection diagnostic only'};}finally{await Promise.all([a.end(),c?.end()]);}}
+ if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');
+ if(b.action==='bulk_create'){if(b.mode==='full_catalog')throw fail('Catálogo completo bloqueado en RC1 hasta validar piloto',409);const ids=b.mode==='full_catalog'?null:String(b.brands||'').split(',').map(x=>x.trim()).filter(Boolean);return rpc('create_bulk_sync_run',[b.mode,ids]);}
+ const r=await status();if(!r||r.id!==b.run_id)throw fail('Actualiza el estado de la operación',409);
+ if(b.action==='bulk_control')return rpc('control_bulk_sync_run',[r.id,b.command]);
+ if(b.action==='bulk_verify')return rpc('verify_bulk_sync_integrity',[r.id]);
+ if(b.action!=='bulk_step')throw fail('Operación inválida');
+ if(r.status!=='running')return {status:r.status,stop:true};
+ await rpc('reconcile_bulk_sync_authorizations',[r.id]);await rpc('recover_bulk_sync_leases',[r.id]);
+ const t=await rpc('claim_bulk_sync_task',[r.id,120]);
+ if(!t.task_available){const f=await rpc('finalize_bulk_sync_run',[r.id]);return {claim:t,finalization:f,stop:f.finalized===true,wait_ms:5000};}
+ let rows,total;
+ try{const p=await api(`/v1/items/brand/${encodeURIComponent(t.brand_id)}?page=${t.page}`);rows=p.data;total=p.meta?.total_pages;if(!Array.isArray(rows)||!rows.length||rows.length>1000||!Number.isSafeInteger(total)||total<t.page||rows.some(x=>x.type!=='Item'||typeof x.id!=='string'||String(x.attributes?.brand_id)!==t.brand_id)||new Set(rows.map(x=>x.id)).size!==rows.length)throw Object.assign(new Error('Invalid page'),{invalidPage:true});}
+ catch(e){const code=e.status===429?'RATE_LIMIT':e.invalidPage?'INVALID_PAGE':e.status?'UPSTREAM':'NETWORK';const delay=code==='RATE_LIMIT'?Math.max(60,Math.min(86400,e.retryAfter||60)):30;return {retry:await rpc('bulk_manager_failure',[r.id,t.task_id,t.lease_token,code,delay]),wait_ms:delay*1000,stop:true};}
+ // Never retry an uncertain database commit; lease recovery and receipt audit resolve it.
+ const result=await rpc('commit_bulk_sync_page',[r.id,t.task_id,t.lease_token,t.page,total,JSON.stringify(rows)]);
+ const finalization=await rpc('finalize_bulk_sync_run',[r.id]);return {result,finalization,stop:finalization.finalized===true,wait_ms:1500};
+}

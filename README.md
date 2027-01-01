@@ -25,3 +25,14 @@ Set CATALOG_SYNC_DATABASE_URL in Netlify Functions Production only, using catalo
 
 ## V0.4 — Product pilot
 Use existing environment variables. Brand 212, page 1: preview, rollback, then commit only after validation. Normalize categories separately. One page per request; no bulk automation or production orders. Existing SQL functions must be installed. A timeout during commit requires database verification before retry. Syntax checked only; live integration not tested.
+
+## V0.5 RC1 — instalación piloto
+1. Sin operaciones activas, ejecutar sql/install.sql en Supabase SQL Editor. No modifica filas existentes. Verificar que ambas funciones se crearon.
+2. Subir los archivos al repositorio existente conservando las variables de Netlify. No subir credenciales. Desplegar.
+3. En Bulk Sync, ejecutar Diagnóstico conexiones y Actualizar. El diagnóstico solo verifica dos sesiones simultáneas, no carreras de escritura.
+4. No iniciar catálogo completo todavía. Primero crear una operación single_brand 212, iniciar y verificar el resultado. El piloto escribe staging y conserva historial. No hay limpieza automática.
+5. Mantener la pestaña abierta. Cada llamada procesa una página; si se cierra, el checkpoint persiste. Actualizar y reanudar con el botón. Si una llamada falla, actualizar antes de repetir. Los leases vencidos se recuperan al siguiente paso. Tras un error upstream el bucle se detiene; esperar el tiempo indicado por el estado antes de reanudar.
+6. No usar importaciones manuales ni otros clientes del API simultáneamente. El ritmo de 1.5 s entre páginas es provisional, no un limitador global ni garantía de cuota. Retry-After se usa hasta 24 h; si supera ese límite no reanudar sin revisión. Marcas vacías no se confirman; se reintentan y pueden terminar failed. No hay worker autónomo ni cancelación en esta RC.
+7. Al finalizar, verificar integridad y normalizar categorías manualmente. No publicar ni usar producción.
+
+Validación local: sintaxis JavaScript con node --check. SQL y comportamiento real no ejecutados localmente. Pruebas de carreras create/claim/commit y permisos efectivos pendientes. El tiempo de ejecución de Netlify puede interrumpir una página; no se reintenta un commit incierto automáticamente. El motor original permanece disponible.
