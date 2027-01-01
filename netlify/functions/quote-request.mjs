@@ -18,3 +18,11 @@ export async function requestQuote(api,prep,log=()=>{},environment='testing'){
  log('quote_state_compatibility_retry',{country:'PR',state:'PR'});body=quoteBody(prep,'PR',environment);return api('/v1/quote',body);
  }
 }
+
+// Match the Manager's proven manual Sandbox quote format; no purchase operation.
+export function managerSandboxQuoteBody(prep){
+ const body=quoteBody(prep,'','testing');const r=prep.recipient;
+ body.data.sales_source=1;
+ body.data.recipient={name:r.name,address:r.address,address_2:r.address_2||'',city:r.city,state:'',country:'PR',zip:r.zip,phone_number:String(r.phone_number).replace(/\D/g,''),is_shop_address:false};
+ return body;
+}
