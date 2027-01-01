@@ -1,3 +1,4 @@
+import {pricing} from './pricing.mjs';
 import {enrichment} from './enrichment.mjs';
 import {issue,valid,cookie,readCookie,equal} from './session.mjs';
 import { bulk } from './bulk.mjs';
@@ -112,6 +113,7 @@ export async function handler(event){
  if(b.action==='session_login'){if(!passwordOK)throw fail('Contraseña requerida',401);const r=response(200,{data:{authenticated:true,persistent:true}});r.headers['Set-Cookie']=cookie(issue(secret));return r;}
  if(typeof b.action==='string'&&b.action.startsWith('bulk_')){try{return response(200,{data:await bulk(b,{connect:bulkConnect,api,fail})});}catch(e){return response(e.status||503,{error:e.status?e.message:'Operación bulk no confirmada; actualizar estado antes de repetir',details:{code:e.code||'BULK_ERROR'}});}}
  if (['enrichment_sample','enrichment_save','enrichment_status'].includes(b.action)) return response(200,{data:await enrichment(b,{connect:bulkConnect,api,fail})});
+ if (['pricing_preview','pricing_simulate','pricing_rule_set'].includes(b.action)) return response(200,{data:await pricing(b,{connect:bulkConnect,fail})});
  switch(b.action){
  case 'writer_status':case 'writer_test':data=await writer(b.action);break;
  case 'brand_preview':case 'brand_sync':{const rows=normalizeBrands(await api('/v1/brands'));if(b.action==='brand_preview'){data={...summarizeBrands(rows),environment:'test',brands:rows.map(({raw_data,...r})=>r)};break;}if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');data=await writer('brand_sync',rows);break;}
