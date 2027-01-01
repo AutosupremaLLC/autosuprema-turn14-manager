@@ -39,3 +39,6 @@ Validación local: sintaxis JavaScript con node --check. SQL y comportamiento re
 
 ## RC2
 Actualización de aplicación únicamente. No ejecutar sql/install.sql de nuevo si RC1 está instalado. Diagnóstico visible por acción, validación de respuesta de control, pausa después de la solicitud en curso. Catálogo completo bloqueado.
+
+## RC3 (piloto)
+Ejecutar únicamente sql/rc3.sql antes de desplegar. Conserva las operaciones anteriores. Presupuesto compartido por las instancias RC3: separación de reservas de un segundo, ventanas fijas de una hora y 24 horas, bloqueo por HTTP 429. Valores provisionales 300/h y 3000/24h; ajustar MANAGER_API_HOURLY_LIMIT y MANAGER_API_DAILY_LIMIT a los límites reales de la cuenta. No cubre otros clientes ni despliegues anteriores. No ejecutar simultáneamente RC2. Reintentos transitorios mediante cola; 429 requiere reanudar después del plazo. No habilita catálogo completo, marcas vacías ni sesión persistente. SQL y funcionamiento remoto pendientes de prueba. Mantener pestaña abierta.

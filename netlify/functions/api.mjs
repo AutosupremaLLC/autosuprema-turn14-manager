@@ -8,8 +8,14 @@ const base='https://apitest.turn14.com';
 let token, expires=0, pending;
 const response=(statusCode,data)=>({statusCode,headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify(data)});
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+async function reserve(block=0){
+ const c=await bulkConnect();try{return (await c.query('SELECT catalog_private.manager_api_reserve($1,$2,$3) AS result',[Number(process.env.MANAGER_API_HOURLY_LIMIT||300),Number(process.env.MANAGER_API_DAILY_LIMIT||3000),block])).rows[0].result;}finally{await c.end().catch(()=>{});}
+}
 async function upstream(path,options={}){
+ let permit=await reserve();if(!permit.allowed&&permit.retry_after<=1){await new Promise(r=>setTimeout(r,1100));permit=await reserve();}
+ if(!permit.allowed)throw Object.assign(fail('Presupuesto API temporalmente agotado',429),{retryAfter:permit.retry_after});
  const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(18000)});
+ if(r.status===429){const h=r.headers.get("retry-after");const seconds=h?(/^\d+$/.test(h)?Number(h):Math.ceil((Date.parse(h)-Date.now())/1000)):60;await reserve(Math.max(60,Math.min(86400,seconds||60)));}
  const raw=await r.text(); let data; try{data=JSON.parse(raw)}catch{data={message:raw.slice(0,2000)}}
  if(!r.ok)throw Object.assign(fail(`Turn14 HTTP ${r.status}`,r.status),{retryAfter:(()=>{const h=r.headers.get('retry-after');return h?Math.max(0,Math.ceil(/^\d+$/.test(h)?Number(h):(Date.parse(h)-Date.now())/1000))||0:0})(),details:path==='/v1/token'?undefined:data}); return data;
 }
