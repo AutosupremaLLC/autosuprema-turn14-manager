@@ -1,0 +1,1 @@
+Install Manager_V17_Performance.sql first. Keep MANAGER_QUOTE_ENV=sandbox. Preserve checkpoints. Cached inventory up to 24h, refresh visible after 15min. Bulk budget headroom 20%; no strict priority or batch inventory yet. New server-side stock filter. Ceiling prices and shipping. Production tests pending.
