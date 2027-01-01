@@ -65,3 +65,6 @@ Sandbox only. Corrects physical-store sales source, formats US phone, includes c
 
 ## V0.9.5 Dropship Correction
 Deploy Manager only. No SQL or AMS changes. Both Store Pickup and Direct Shipping use recipient.is_shop_address=false on POST /v1/quote, preserving the explicit destination from the existing preparation RPC. Store Pickup retains its internal classification and company name. This addresses the confirmed Invalid shop address response. Sandbox only; no live quote or order submission tested locally.
+
+## V0.9.6
+Quote parser accepts omitted shipment fees as zero, rejects malformed fees, logs nested structural diagnostics. No request or SQL changes. Tests use synthetic responses based on documented schema and observed keys; live quote not replayed.

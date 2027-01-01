@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {summarize} from '../netlify/functions/live-shipping.mjs';
+const items=[{item_identifier:'1006417',quantity:1}];
+const shipment={items:[{item_id:'1006417',quantity:1}],shipping:[{shipping_quote_id:123,shipping_code:1,cost:45.67},{shipping_quote_id:124,shipping_code:20,cost:1},{shipping_quote_id:125,shipping_code:2,cost:50}]};
+const quote=(...shipment)=>({data:{id:123456,type:'Quote',attributes:{shipment,total:200}}});
+test('actual logged shape: fees absent',()=>assert.deepEqual(summarize(quote(shipment),items),{external_quote_id:'123456',shipping:45.67,fees:0,shipments:1}));
+test('documented fees',()=>assert.equal(summarize(quote({...shipment,fees:[{fee_amount:99}]}),items).fees,99));
+test('empty fees',()=>assert.equal(summarize(quote({...shipment,fees:[]}),items).fees,0));
+test('malformed fees rejected',()=>assert.throws(()=>summarize(quote({...shipment,fees:{}}),items)));
+test('split shipments',()=>assert.equal(summarize(quote(shipment,shipment),[{...items[0],quantity:2}]).shipping,91.34));
+test('missing items rejected',()=>assert.throws(()=>summarize(quote({...shipment,items:[]}),items)));
+test('wrong quantity rejected',()=>assert.throws(()=>summarize(quote(shipment),[{...items[0],quantity:2}])));
+test('no eligible method rejected',()=>assert.throws(()=>summarize(quote({...shipment,shipping:[shipment.shipping[1]]}),items)));
+test('zero shipping accepted',()=>assert.equal(summarize(quote({...shipment,shipping:[{shipping_quote_id:123,shipping_code:1,cost:0}]}),items).shipping,0));
+test('invalid cost rejected',()=>assert.throws(()=>summarize(quote({...shipment,shipping:[{shipping_quote_id:123,shipping_code:1,cost:null}]}),items)));
