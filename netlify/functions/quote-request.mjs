@@ -4,7 +4,7 @@ export function quoteBody(prep,state=''){
  if(r.country!=='PR')throw Error('Destino no admitido');
  const phone=String(r.phone_number).replace(/\D/g,'');
  if(!/^\d{10}$/.test(phone))throw Error('Teléfono inválido');
- const recipient={...r,state,country:'PR',phone_number:phone.replace(/^(\d{3})(\d{3})(\d{4})$/,'$1-$2-$3')};
+ const recipient={...r,state,country:'PR',is_shop_address:false,phone_number:phone.replace(/^(\d{3})(\d{3})(\d{4})$/,'$1-$2-$3')};
  if(r.is_shop_address)recipient.company='Autosuprema';
  const items=new Map();for(const i of prep.items){const k=String(i.item_identifier);if(!/^\d+G?$/.test(k)||!Number.isInteger(i.quantity)||i.quantity<1)throw Error('Artículo inválido');items.set(k,(items.get(k)||0)+i.quantity)}
  return {data:{environment:'testing',po_number:'ASRTEST-'+randomUUID().slice(0,12),sales_source:3,locations:[{location:'default',combine_in_out_stock:false,items:[...items].map(([item_identifier,quantity])=>({item_identifier,item_identifier_type:'item_id',quantity}))}],recipient}};

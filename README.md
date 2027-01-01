@@ -62,3 +62,6 @@ Private quote API diagnostics now include sanitized status, title, pointer and d
 
 ## V0.9.4 Shipping
 Sandbox only. Corrects physical-store sales source, formats US phone, includes company for store pickup, consolidates item IDs, preserves country PR. One compatibility retry with state PR only for explicit HTTP 400 state rejection; not verified against live API. Retains sanitized upstream error diagnostics. No SQL or AMS changes. No order submission. Local tests: node --test tests/*.test.mjs.
+
+## V0.9.5 Dropship Correction
+Deploy Manager only. No SQL or AMS changes. Both Store Pickup and Direct Shipping use recipient.is_shop_address=false on POST /v1/quote, preserving the explicit destination from the existing preparation RPC. Store Pickup retains its internal classification and company name. This addresses the confirmed Invalid shop address response. Sandbox only; no live quote or order submission tested locally.
