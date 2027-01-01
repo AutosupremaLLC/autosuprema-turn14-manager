@@ -19,3 +19,6 @@ Diagnóstico de Supabase por etapa y códigos permitidos. No registra URI, contr
 
 ## V0.2.2 TLS
 Uses the supplied Supabase Root 2021 CA embedded in the backend. TLS certificate and hostname verification remain enabled. No new environment variables or SQL required. Live connection remains to be tested.
+
+## V0.3 Brand Sync (Sandbox)
+Set CATALOG_SYNC_DATABASE_URL in Netlify Functions Production only, using catalog_sync_writer. Keep CATALOG_DATABASE_URL unchanged. Deploy the full repository. Run Probar escritura, Prueba con rollback, Previsualizar marcas, then explicitly confirm Importar marcas Sandbox only after reviewing the results. Mixed or unknown authorizations are stored as unknown; raw source is retained privately. No production catalog publication. A failed or uncertain COMMIT must be checked before retrying. Live Netlify and database tests are required. Rotate previously exposed credentials before production.

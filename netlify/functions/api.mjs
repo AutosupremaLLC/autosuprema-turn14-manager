@@ -1,3 +1,4 @@
+import { normalizeBrands, summarizeBrands } from './brand-sync.mjs';
 import pg from 'pg';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
 // Public Supabase CA supplied from project dashboard; no private key.
@@ -43,12 +44,39 @@ async function databaseStatus(){
  throw Object.assign(fail('No se pudo verificar Supabase: '+(details.diagnosis||'Permisos inesperados'),503),{details});
  }finally{if(client)await client.end().catch(()=>{});}
 }
+async function writer(action,rows){
+ const url=process.env.CATALOG_SYNC_DATABASE_URL;
+ if(!url)throw fail('Falta CATALOG_SYNC_DATABASE_URL',503);
+ let client,stage='configuration',committing=false;
+ try{
+ const parsed=new URL(url);
+ if(!['postgresql:','postgres:'].includes(parsed.protocol)||!parsed.hostname||!parsed.username||!parsed.password||parsed.search||parsed.hash)throw new Error('URI inválida');
+ client=new pg.Client({connectionString:url,connectionTimeoutMillis:7000,statement_timeout:15000,query_timeout:17000,ssl:{ca:supabaseCA,rejectUnauthorized:true,servername:parsed.hostname}});
+ stage='connect';await client.connect();stage='begin';await client.query('BEGIN');
+ stage='permissions';const {rows:[checks]}=await client.query(`SELECT current_user='catalog_sync_writer' AS restricted_role, current_setting('transaction_read_only')='off' AS writable, has_function_privilege(current_user,'catalog_private.sync_turn14_test_brands(jsonb)','EXECUTE') AS sync_allowed, NOT has_schema_privilege(current_user,'catalog','USAGE') AS commercial_blocked, NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','catalog','catalog_private') AND c.relkind IN ('r','p','v','m','f') AND (has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))) AS direct_access_blocked, NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)) AS restricted_flags`);
+ if(!Object.values(checks).every(v=>v===true))throw fail('Permisos inesperados',503);
+ if(action==='writer_status'){await client.query('ROLLBACK');return {connected:true,...checks};}
+ const run=async payload=>(await client.query('SELECT catalog_private.sync_turn14_test_brands($1::jsonb) AS result',[JSON.stringify(payload)])).rows[0].result;
+ stage='sync';
+ if(action==='writer_test'){
+ const id='AS_TEST_'+randomUUID(), sample={external_brand_id:id,external_brand_name:'Synthetic rollback test',authorization_status:'unknown',source_status:'synthetic',raw_data:{}};
+ const first=await run([sample]),second=await run([sample]),third=await run([{...sample,external_brand_name:'Synthetic updated'}]);
+ if(first.created!==1||second.unchanged!==1||third.updated!==1)throw fail('Contadores inesperados',503);
+ stage='rollback';await client.query('ROLLBACK');return {rollback:true,first,second,third};
+ }
+ const result=await run(rows);
+ if(result.success!==true||result.environment!=='test'||result.commercial_publication!==false||Number(result.processed)!==rows.length)throw fail('Resultado de sincronización inesperado',503);
+ stage='commit';committing=true;await client.query('COMMIT');return {...result,committed:true};
+ }catch(e){if(client&&!committing)await client.query('ROLLBACK').catch(()=>{});const details=databaseDiagnostic(e,stage);throw Object.assign(fail(committing?'Resultado de COMMIT incierto; verificar antes de repetir':'Prueba o sincronización no completada',503),{details});}finally{if(client)await client.end().catch(()=>{});}
+}
 export async function handler(event){
  if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});
  const secret=process.env.MANAGER_PASSWORD;if(!secret||secret.length<16||!process.env.TURN14_CLIENT_ID||!process.env.TURN14_CLIENT_SECRET)return response(503,{error:'Configura las tres variables de entorno; contraseña de 16 caracteres mínimo.'});
  const supplied=Buffer.from(event.headers['x-manager-password']||'');const expected=Buffer.from(secret);if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return response(401,{error:'Acceso denegado'});
  try{if((event.body||'').length>16000)throw fail('Solicitud demasiado grande');const b=JSON.parse(event.body||'{}');let data;
  switch(b.action){
+ case 'writer_status':case 'writer_test':data=await writer(b.action);break;
+ case 'brand_preview':case 'brand_sync':{const rows=normalizeBrands(await api('/v1/brands'));if(b.action==='brand_preview'){data={...summarizeBrands(rows),environment:'test',brands:rows.map(({raw_data,...r})=>r)};break;}if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');data=await writer('brand_sync',rows);break;}
  case 'database':data=await databaseStatus();break;
  case 'connect':await auth();data={connected:true,environment:'testing',expiresAt:new Date(expires).toISOString()};break;
  case 'brands':case 'locations':case 'shipping':data=await api('/v1/'+b.action);break;
