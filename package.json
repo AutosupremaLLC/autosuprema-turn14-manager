@@ -1,1 +1,9 @@
-{"name":"autosuprema-catalog-manager","version":"0.5.0-rc.4","private":true,"type":"module","dependencies":{"pg":"^8.16.3"}}
+{
+  "name": "autosuprema-catalog-manager",
+  "version": "0.5.0-rc.5",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}
