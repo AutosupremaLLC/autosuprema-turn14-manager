@@ -5,7 +5,7 @@ export async function bulk(b,{connect,api,fail}){
  if(b.action==='bulk_diagnostic'){
  const a=await connect();let c;try{c=await connect();await Promise.all([a.query('BEGIN'),c.query('BEGIN')]);const results=await Promise.all([a.query('SELECT pg_backend_pid() pid,current_user AS role,pg_sleep(1)'),c.query('SELECT pg_backend_pid() pid,current_user AS role,pg_sleep(1)')]);const rows=results.map(x=>x.rows[0]);return {sessions:rows,independent:rows[0].pid!==rows[1].pid,scope:'connection diagnostic only'};}finally{await Promise.all([a.end(),c?.end()]);}}
  if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');
- if(b.action==='bulk_create'){if(b.mode==='full_catalog')throw fail('Catálogo completo bloqueado en RC3 hasta validar piloto',409);const ids=b.mode==='full_catalog'?null:String(b.brands||'').split(',').map(x=>x.trim()).filter(Boolean);return rpc('create_bulk_sync_run',[b.mode,ids]);}
+ if(b.action==='bulk_create'){if(b.mode==='full_catalog')throw fail('Catálogo completo bloqueado en RC4 hasta validar piloto',409);const ids=b.mode==='full_catalog'?null:String(b.brands||'').split(',').map(x=>x.trim()).filter(Boolean);return rpc('create_bulk_sync_run',[b.mode,ids]);}
  const r=await status();if(!r||r.id!==b.run_id)throw fail('Actualiza el estado de la operación',409);
  if(b.action==='bulk_control')return rpc('control_bulk_sync_run',[r.id,b.command]);
  if(b.action==='bulk_verify')return rpc('verify_bulk_sync_integrity',[r.id]);

@@ -1,3 +1,4 @@
+import {issue,valid,cookie,readCookie,equal} from './session.mjs';
 import { bulk } from './bulk.mjs';
 import { normalizeBrands, summarizeBrands } from './brand-sync.mjs';
 import pg from 'pg';
@@ -102,8 +103,12 @@ async function bulkConnect(){
 export async function handler(event){
  if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});
  const secret=process.env.MANAGER_PASSWORD;if(!secret||secret.length<16||!process.env.TURN14_CLIENT_ID||!process.env.TURN14_CLIENT_SECRET)return response(503,{error:'Configura las tres variables de entorno; contraseña de 16 caracteres mínimo.'});
- const supplied=Buffer.from(event.headers['x-manager-password']||'');const expected=Buffer.from(secret);if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return response(401,{error:'Acceso denegado'});
+ const headers=event.headers||{};const passwordOK=equal(headers['x-manager-password'],secret);const sessionOK=valid(secret,readCookie(headers.cookie));
+ if(!passwordOK&&!sessionOK)return response(401,{error:'Acceso denegado'});
  try{if((event.body||'').length>16000)throw fail('Solicitud demasiado grande');const b=JSON.parse(event.body||'{}');let data;
+ if(b.action==='session_logout'){const r=response(200,{data:{logged_out:true}});r.headers['Set-Cookie']=cookie('',0);return r;}
+ if(b.action==='session_status')return response(200,{data:{authenticated:true,persistent:sessionOK}});
+ if(b.action==='session_login'){if(!passwordOK)throw fail('Contraseña requerida',401);const r=response(200,{data:{authenticated:true,persistent:true}});r.headers['Set-Cookie']=cookie(issue(secret));return r;}
  if(typeof b.action==='string'&&b.action.startsWith('bulk_')){try{return response(200,{data:await bulk(b,{connect:bulkConnect,api,fail})});}catch(e){return response(e.status||503,{error:e.status?e.message:'Operación bulk no confirmada; actualizar estado antes de repetir',details:{code:e.code||'BULK_ERROR'}});}}
  switch(b.action){
  case 'writer_status':case 'writer_test':data=await writer(b.action);break;

@@ -1,0 +1,2 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {issue,valid,cookie,readCookie,ttl} from '../netlify/functions/session.mjs';
+test('session expiry, tampering, rotation, cookie',()=>{const s='test-secret-not-production',now=1700000000000,t=issue(s,now);assert.ok(valid(s,t,now));assert.ok(!valid(s,t+'x',now));assert.ok(!valid('rotated',t,now));assert.ok(!valid(s,t,now+ttl*1000));assert.equal(readCookie(cookie(t)),t);assert.match(cookie(t),/Secure; HttpOnly; SameSite=Strict/);assert.match(cookie('',0),/Max-Age=0/);});
