@@ -1,3 +1,4 @@
+import {liveShipping} from './live-shipping.mjs';
 import {pricing} from './pricing.mjs';
 import {enrichment} from './enrichment.mjs';
 import {issue,valid,cookie,readCookie,equal} from './session.mjs';
@@ -146,3 +147,5 @@ export async function handler(event){
  default:throw fail('Operación no permitida');}
  return response(200,{data});}catch(e){return response(e.status||500,{error:e.message,details:e.details,retry_after:e.retryAfter});}
 }
+
+export async function shippingHandler(event){return liveShipping(event,{api,connect:bulkConnect});}
