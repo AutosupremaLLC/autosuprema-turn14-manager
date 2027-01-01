@@ -44,7 +44,7 @@ async function databaseStatus(){
  throw Object.assign(fail('No se pudo verificar Supabase: '+(details.diagnosis||'Permisos inesperados'),503),{details});
  }finally{if(client)await client.end().catch(()=>{});}
 }
-async function writer(action,rows){
+async function writer(action,rows,brand,page){
  const url=process.env.CATALOG_SYNC_DATABASE_URL;
  if(!url)throw fail('Falta CATALOG_SYNC_DATABASE_URL',503);
  let client,stage='configuration',committing=false;
@@ -58,6 +58,23 @@ async function writer(action,rows){
  if(action==='writer_status'){await client.query('ROLLBACK');return {connected:true,...checks};}
  const run=async payload=>(await client.query('SELECT catalog_private.sync_turn14_test_brands($1::jsonb) AS result',[JSON.stringify(payload)])).rows[0].result;
  stage='sync';
+ if(action==='product_test'||action==='product_sync'||action==='category_sync'){
+ const normalize=async()=>(await client.query('SELECT catalog_private.normalize_turn14_test_categories() AS result')).rows[0].result;
+ let result;
+ if(action==='category_sync'){result=await normalize();}
+ else {
+ const products=async()=>(await client.query('SELECT catalog_private.sync_turn14_test_products($1,$2,$3::jsonb) AS result',[brand,page,JSON.stringify(rows)])).rows[0].result;
+ result=await products();
+ if(result.processed!==rows.length||result.brand_id!==brand||result.page!==page)throw fail('Contadores inesperados',503);
+ if(action==='product_test'){
+ const second=await products();if(second.unchanged!==rows.length)throw fail('Repetición inesperada',503);
+ const categories=await normalize();if(categories.success!==true||categories.environment!=='test'||categories.commercial_publication!==false)throw fail('Normalización inesperada',503);
+ stage='rollback';await client.query('ROLLBACK');return {rollback:true,first:result,second,categories};
+ }
+ }
+ if(result.success!==true||result.environment!=='test'||result.commercial_publication!==false)throw fail('Resultado inesperado',503);
+ stage='commit';committing=true;await client.query('COMMIT');return {...result,committed:true};
+ }
  if(action==='writer_test'){
  const id='AS_TEST_'+randomUUID(), sample={external_brand_id:id,external_brand_name:'Synthetic rollback test',authorization_status:'unknown',source_status:'synthetic',raw_data:{}};
  const first=await run([sample]),second=await run([sample]),third=await run([{...sample,external_brand_name:'Synthetic updated'}]);
@@ -77,6 +94,14 @@ export async function handler(event){
  switch(b.action){
  case 'writer_status':case 'writer_test':data=await writer(b.action);break;
  case 'brand_preview':case 'brand_sync':{const rows=normalizeBrands(await api('/v1/brands'));if(b.action==='brand_preview'){data={...summarizeBrands(rows),environment:'test',brands:rows.map(({raw_data,...r})=>r)};break;}if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');data=await writer('brand_sync',rows);break;}
+ case 'product_preview':case 'product_test':case 'product_sync':{
+ const brand=id(b.brand),page=Number(b.page);if(!Number.isSafeInteger(page)||page<1)throw fail('Página inválida');
+ if(b.action==='product_sync'&&b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');
+ const payload=await api(`/v1/items/brand/${brand}?page=${page}`);const rows=payload.data;
+ if(!Array.isArray(rows)||rows.length<1||rows.length>1000||!Number.isSafeInteger(payload.meta?.total_pages)||page>payload.meta.total_pages||rows.some(r=>r.type!=='Item'||typeof r.id!=='string'||String(r.attributes?.brand_id)!==brand)||new Set(rows.map(r=>r.id)).size!==rows.length)throw fail('Página inesperada; revisar estructura',502);
+ if(b.action==='product_preview'){data={environment:'test',brand,page,total_pages:payload.meta.total_pages,count:rows.length,commercial_publication:false,sample:rows.slice(0,5).map(r=>({id:r.id,part:r.attributes.mfr_part_number,name:r.attributes.product_name}))};break;}
+ data=await writer(b.action,rows,brand,page);data.total_pages=payload.meta.total_pages;break;}
+ case 'category_sync':if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');data=await writer(b.action);break;
  case 'database':data=await databaseStatus();break;
  case 'connect':await auth();data={connected:true,environment:'testing',expiresAt:new Date(expires).toISOString()};break;
  case 'brands':case 'locations':case 'shipping':data=await api('/v1/'+b.action);break;

@@ -22,3 +22,6 @@ Uses the supplied Supabase Root 2021 CA embedded in the backend. TLS certificate
 
 ## V0.3 Brand Sync (Sandbox)
 Set CATALOG_SYNC_DATABASE_URL in Netlify Functions Production only, using catalog_sync_writer. Keep CATALOG_DATABASE_URL unchanged. Deploy the full repository. Run Probar escritura, Prueba con rollback, Previsualizar marcas, then explicitly confirm Importar marcas Sandbox only after reviewing the results. Mixed or unknown authorizations are stored as unknown; raw source is retained privately. No production catalog publication. A failed or uncertain COMMIT must be checked before retrying. Live Netlify and database tests are required. Rotate previously exposed credentials before production.
+
+## V0.4 — Product pilot
+Use existing environment variables. Brand 212, page 1: preview, rollback, then commit only after validation. Normalize categories separately. One page per request; no bulk automation or production orders. Existing SQL functions must be installed. A timeout during commit requires database verification before retry. Syntax checked only; live integration not tested.
