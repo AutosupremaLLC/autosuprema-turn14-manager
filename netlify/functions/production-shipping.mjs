@@ -17,5 +17,5 @@ export async function productionShipping(event,{connect,api}){
   stage='quote';const raw=await requestQuote(api,prep,()=>{},'production');stage='parse';const summary=summarize(raw,prep.items);
   stage='record';const result=await query(connect,'SELECT catalog_private.explorer_quote_finish($1,$2::jsonb) AS result',[prep.request_id,JSON.stringify(summary)]);
   return out(200,result);
- }catch(e){console.info(JSON.stringify({component:'explorer-quote',ref,stage,status:e.status||null,code:e.code||null}));return out(e.status===429?429:502,{error:e.status===429?'Límite temporal; intenta más tarde':'No se confirmó el envío. Referencia: '+ref});}
+ }catch(e){console.info(JSON.stringify({component:'explorer-quote',ref,stage,status:e.status||null,code:e.code||null,reason:e.code==='P0001'&&['Access denied','Wait before retry','Invalid product','Price or availability not confirmed'].includes(e.message)?e.message:null}));return out(e.status===429?429:502,{error:e.status===429?'Límite temporal; intenta más tarde':'No se confirmó el envío. Referencia: '+ref});}
 }

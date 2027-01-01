@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalizePage} from '../netlify/functions/production-normalize.mjs';
+const url='https://d32vzsop7y1h3k.cloudfront.net/example.PNG';const page=data=>({data,meta:{total_pages:1}});
+test('generic User 1 product image accepted, logos excluded',()=>{const r=normalizePage('media','',1,page([{id:'758953',type:'ProductData',files:[{type:'Image',generic:true,media_content:'Logo',links:[{url:'https://example.com/logo.png'}]},{type:'Image',generic:true,media_content:'User 1',links:[{url,size:'L'}]}]}]));assert.deepEqual(r.rows[0].photos,[url])});
+test('item thumbnail and dimensions retained',()=>{const d={box_number:1,length:21,width:21,height:13,weight:30.8};const r=normalizePage('items','276',1,page([{id:'758953',type:'Item',attributes:{brand_id:276,active:true,thumbnail:url,dimensions:[d]}}]));assert.equal(r.rows[0].thumbnail,url);assert.deepEqual(r.rows[0].dimensions,[d])});
