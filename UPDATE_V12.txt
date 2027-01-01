@@ -1,0 +1,8 @@
+V1.2 — Actualización de Manager solamente, desde V1.1 instalada.
+1. Pausar importación en Manager; esperar que termine la página en curso (hasta 2 minutos) y guardar JSON de estado.
+2. Reemplazar archivos del repositorio Manager con este paquete y desplegar una vez. NO ejecutar SQL ni desplegar AMS. No pulsar Iniciar importación.
+3. Mantener variables existentes. MANAGER_PRODUCTION_BATCH_PAGES opcional, default 5, rango 1–10. Mantener límites API actuales; 300/h y 3000/día son defaults provisionales, no límites confirmados del proveedor.
+4. Confirmar estado paused y contadores conservados; Reanudar. Revisar logs production-worker: pages_this_tick, records_this_tick, elapsed_ms, last. Comparar avance 10–15 minutos.
+El worker procesa páginas secuenciales, revalida claim y reserva API en cada una, para ante retry/busy/paused/terminal y no inicia otra página tras 12 segundos. Este es un límite blando: una página en curso puede durar más y el timeout de plataforma puede interrumpirla; el lease SQL existente permite recuperación. No aumenta límites ni garantiza 5 páginas/min. No cambia Quick Shipping ni fitment.
+Rollback: pausar y redeploy V1.1; reanudar sin iniciar nuevo run. SQL y esquema sin cambios.
+Pruebas locales Node; no validación en Netlify ni Supabase real.

@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {productionBatch} from '../netlify/functions/production-batch.mjs';
+test('five sequential commits',async()=>{let n=0;const r=await productionBatch(async()=>({status:'committed',records:++n}));assert.equal(n,5);assert.equal(r.records_this_tick,15)});
+test('stop immediately on retry or busy or pause',async()=>{for(const status of ['retry','busy','paused','running','delta_retry','disabled','completed','completed_with_errors']){let n=0;const r=await productionBatch(async()=>++n===1?{status:'committed'}:{status});assert.equal(n,2);assert.equal(r.pages_this_tick,1);assert.equal(r.status,status)}});
+test('soft deadline prevents another page',async()=>{let time=0;const r=await productionBatch(async()=>{time+=7000;return {status:'committed'}},{now:()=>time});assert.equal(r.pages_this_tick,2)});
+test('delta counts and continues',async()=>{let n=0;const r=await productionBatch(async()=>({status:++n===1?'delta_committed':'committed'}),{maxPages:2});assert.equal(r.pages_this_tick,2)});
+test('cap and fallback',async()=>{for(const [maxPages,count] of [[100,10],[0,1],[NaN,5]])assert.equal((await productionBatch(async()=>({status:'committed'}),{maxPages})).pages_this_tick,count)});
+test('uncertain commit stops without retry',async()=>{let n=0;await assert.rejects(productionBatch(async()=>{n++;throw Error('DB disconnected')}));assert.equal(n,1)});
