@@ -54,3 +54,5 @@ Upgrade from installed V0.6.1: deploy files only; no SQL migration. Missing/null
 
 ## V0.9.1 CORS
 Replace Manager files and redeploy. No SQL or AMS change. OPTIONS is handled before loading API/database code. Check response header X-AMS-Shipping-Version: 0.9.1. If OPTIONS still returns 401 without this header, inspect Netlify site protection or upstream authentication and function logs; do not disable protection indiscriminately. POST still requires Supabase authentication and admin RPC validation.
+
+V0.9.2: shipping diagnostics (structural logs, no credentials or customer address). No SQL changes.
