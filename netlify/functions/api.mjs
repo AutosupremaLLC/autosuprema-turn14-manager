@@ -149,3 +149,4 @@ export async function handler(event){
 }
 
 export async function shippingHandler(event){return liveShipping(event,{api,connect:bulkConnect});}
+export async function purchaseHandler(event){const {purchaseValidation}=await import('./purchase-validation.mjs');return purchaseValidation(event,{api,connect:bulkConnect});}

@@ -68,3 +68,6 @@ Deploy Manager only. No SQL or AMS changes. Both Store Pickup and Direct Shippin
 
 ## V0.9.6
 Quote parser accepts omitted shipment fees as zero, rejects malformed fees, logs nested structural diagnostics. No request or SQL changes. Tests use synthetic responses based on documented schema and observed keys; live quote not replayed.
+
+## V1.0 Purchase Management pilot
+Adds ams-purchase endpoint for authenticated admin validation of a saved Sandbox purchase using current test pricing and warehouse inventory. No order submission endpoint. Existing shipping and cloud sync unchanged. Requires AMS25_Purchase.sql. No new environment variables. Up to three distinct external items; manufacturer stock excluded. Existing API quote reused with expiration enforced by SQL. Local Node tests only; Supabase/API integration remains unverified.
