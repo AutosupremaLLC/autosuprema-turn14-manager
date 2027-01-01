@@ -111,7 +111,7 @@ export async function handler(event){
  if(b.action==='session_status')return response(200,{data:{authenticated:true,persistent:sessionOK}});
  if(b.action==='session_login'){if(!passwordOK)throw fail('Contraseña requerida',401);const r=response(200,{data:{authenticated:true,persistent:true}});r.headers['Set-Cookie']=cookie(issue(secret));return r;}
  if(typeof b.action==='string'&&b.action.startsWith('bulk_')){try{return response(200,{data:await bulk(b,{connect:bulkConnect,api,fail})});}catch(e){return response(e.status||503,{error:e.status?e.message:'Operación bulk no confirmada; actualizar estado antes de repetir',details:{code:e.code||'BULK_ERROR'}});}}
- if (['enrichment_sample','enrichment_save'].includes(b.action)) return response(200,{data:await enrichment(b,{connect:bulkConnect,api,fail})});
+ if (['enrichment_sample','enrichment_save','enrichment_status'].includes(b.action)) return response(200,{data:await enrichment(b,{connect:bulkConnect,api,fail})});
  switch(b.action){
  case 'writer_status':case 'writer_test':data=await writer(b.action);break;
  case 'brand_preview':case 'brand_sync':{const rows=normalizeBrands(await api('/v1/brands'));if(b.action==='brand_preview'){data={...summarizeBrands(rows),environment:'test',brands:rows.map(({raw_data,...r})=>r)};break;}if(b.confirm!=='IMPORT_SANDBOX')throw fail('Confirmación requerida');data=await writer('brand_sync',rows);break;}
@@ -130,5 +130,5 @@ export async function handler(event){
  case 'item':{const x=id(b.id);data={};for(const [k,p] of Object.entries({item:`items/${x}`,pricing:`pricing/${x}`,inventory:`inventory/${x}`,media:`items/data/${x}`,fitment:`items/fitment/${x}`})){try{data[k]=await api('/v1/'+p)}catch(e){data[k]={error:e.message,details:e.details};if(e.status===429)break;}}break;}
  case 'quote':{const q=Number(b.quantity);if(!Number.isInteger(q)||q<1||q>100)throw fail('Cantidad inválida');const zip=field(b.zip,'ZIP',5);if(!/^\d{5}$/.test(zip))throw fail('ZIP inválido');const recipient={name:field(b.name,'nombre',35),address:field(b.address,'dirección',35),address_2:field(b.address2,'dirección 2',35,false),city:field(b.city,'ciudad',30),state:'',country:'PR',zip,phone_number:field(b.phone,'teléfono',25),is_shop_address:false};data=await api('/v1/quote',{data:{environment:'testing',po_number:'ASRTEST-'+randomUUID().slice(0,12),sales_source:1,locations:[{location:'default',combine_in_out_stock:false,items:[{item_identifier:id(b.id),item_identifier_type:'item_id',quantity:q}]}],recipient}});break;}
  default:throw fail('Operación no permitida');}
- return response(200,{data});}catch(e){return response(e.status||500,{error:e.message,details:e.details});}
+ return response(200,{data});}catch(e){return response(e.status||500,{error:e.message,details:e.details,retry_after:e.retryAfter});}
 }
