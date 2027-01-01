@@ -36,3 +36,6 @@ Use existing environment variables. Brand 212, page 1: preview, rollback, then c
 7. Al finalizar, verificar integridad y normalizar categorías manualmente. No publicar ni usar producción.
 
 Validación local: sintaxis JavaScript con node --check. SQL y comportamiento real no ejecutados localmente. Pruebas de carreras create/claim/commit y permisos efectivos pendientes. El tiempo de ejecución de Netlify puede interrumpir una página; no se reintenta un commit incierto automáticamente. El motor original permanece disponible.
+
+## RC2
+Actualización de aplicación únicamente. No ejecutar sql/install.sql de nuevo si RC1 está instalado. Diagnóstico visible por acción, validación de respuesta de control, pausa después de la solicitud en curso. Catálogo completo bloqueado.
