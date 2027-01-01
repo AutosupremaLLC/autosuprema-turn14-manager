@@ -51,3 +51,6 @@ Install sql/final.sql once, then deploy. Keep MANAGER_ENABLE_APPROVED_BULK unset
 
 ### V0.6.2
 Upgrade from installed V0.6.1: deploy files only; no SQL migration. Missing/null media arrays are retained as received and shown as incomplete, not zero. Malformed item payloads return HTTP 422 and the sample continues, listing incidents at the end of the browser session. Authentication, rate limits and uncertain writes still stop safely when retries are exhausted. MAP margin is illustrative, not a commercial price. No fitment mapping or autonomous worker in this release.
+
+## V0.9.1 CORS
+Replace Manager files and redeploy. No SQL or AMS change. OPTIONS is handled before loading API/database code. Check response header X-AMS-Shipping-Version: 0.9.1. If OPTIONS still returns 401 without this header, inspect Netlify site protection or upstream authentication and function logs; do not disable protection indiscriminately. POST still requires Supabase authentication and admin RPC validation.
