@@ -10,21 +10,29 @@ import { timingSafeEqual, randomUUID } from 'node:crypto';
 const supabaseCA="-----BEGIN CERTIFICATE-----\nMIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJwtE9VPYwDQYJKoZIhvcNAQEL\nBQAwazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5l\ndyBDYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJh\nc2UgUm9vdCAyMDIxIENBMB4XDTIxMDQyODEwNTY1M1oXDTMxMDQyNjEwNTY1M1ow\nazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5ldyBD\nYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJhc2Ug\nUm9vdCAyMDIxIENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqQXW\nQyHOB+qR2GJobCq/CBmQ40G0oDmCC3mzVnn8sv4XNeWtE5XcEL0uVih7Jo4Dkx1Q\nDmGHBH1zDfgs2qXiLb6xpw/CKQPypZW1JssOTMIfQppNQ87K75Ya0p25Y3ePS2t2\nGtvHxNjUV6kjOZjEn2yWEcBdpOVCUYBVFBNMB4YBHkNRDa/+S4uywAoaTWnCJLUi\ncvTlHmMw6xSQQn1UfRQHk50DMCEJ7Cy1RxrZJrkXXRP3LqQL2ijJ6F4yMfh+Gyb4\nO4XajoVj/+R4GwywKYrrS8PrSNtwxr5StlQO8zIQUSMiq26wM8mgELFlS/32Uclt\nNaQ1xBRizkzpZct9DwIDAQABo2AwXjALBgNVHQ8EBAMCAQYwHQYDVR0OBBYEFKjX\nuXY32CztkhImng4yJNUtaUYsMB8GA1UdIwQYMBaAFKjXuXY32CztkhImng4yJNUt\naUYsMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAB8spzNn+4VU\ntVxbdMaX+39Z50sc7uATmus16jmmHjhIHz+l/9GlJ5KqAMOx26mPZgfzG7oneL2b\nVW+WgYUkTT3XEPFWnTp2RJwQao8/tYPXWEJDc0WVQHrpmnWOFKU/d3MqBgBm5y+6\njB81TU/RG2rVerPDWP+1MMcNNy0491CTL5XQZ7JfDJJ9CCmXSdtTl4uUQnSuv/Qx\nCea13BX2ZgJc7Au30vihLhub52De4P/4gonKsNHYdbWjg7OWKwNv/zitGDVDB9Y2\nCMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P\no/bKiIz+Fq8=\n-----END CERTIFICATE-----\n";
 const base='https://apitest.turn14.com';
 let token, expires=0, pending;
+import {productionAction,automaticTick} from './production-engine.mjs';
+import {productionShipping} from './production-shipping.mjs';
+let prodToken,prodExpires=0,prodPending;
 const response=(statusCode,data)=>({statusCode,headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify(data)});
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 async function reserve(block=0){
  const c=await bulkConnect();try{return (await c.query('SELECT catalog_private.manager_api_reserve($1,$2,$3) AS result',[Number(process.env.MANAGER_API_HOURLY_LIMIT||300),Number(process.env.MANAGER_API_DAILY_LIMIT||3000),block])).rows[0].result;}finally{await c.end().catch(()=>{});}
 }
-async function upstream(path,options={}){
+async function upstream(path,options={},host=base){
  let permit=await reserve();if(!permit.allowed&&permit.retry_after<=1){await new Promise(r=>setTimeout(r,1100));permit=await reserve();}
  if(!permit.allowed)throw Object.assign(fail('Presupuesto API temporalmente agotado',429),{retryAfter:permit.retry_after,localBudget:true});
- const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
+ const r=await fetch(host+path,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
  if(r.status===429){const h=r.headers.get("retry-after");const seconds=h?(/^\d+$/.test(h)?Number(h):Math.ceil((Date.parse(h)-Date.now())/1000)):60;await reserve(Math.max(60,Math.min(86400,seconds||60)));}
  const raw=await r.text(); let data; try{data=JSON.parse(raw)}catch{data={message:raw.slice(0,2000)}}
  if(!r.ok)throw Object.assign(fail(`Turn14 HTTP ${r.status}`,r.status),{retryAfter:(()=>{const h=r.headers.get('retry-after');return h?Math.max(0,Math.ceil(/^\d+$/.test(h)?Number(h):(Date.parse(h)-Date.now())/1000))||0:0})(),details:path==='/v1/token'?undefined:data}); return data;
 }
 async function auth(){if(token&&Date.now()<expires)return token;if(!pending)pending=(async()=>{const d=await upstream('/v1/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:process.env.TURN14_CLIENT_ID,client_secret:process.env.TURN14_CLIENT_SECRET})});if(!d.access_token||!Number.isFinite(d.expires_in))throw fail('Respuesta OAuth inesperada',502);token=d.access_token;expires=Date.now()+Math.max(0,d.expires_in-60)*1000;return token;})().finally(()=>pending=null);return pending;}
 async function api(path,body){for(let i=0;i<2;i++){const t=await auth();try{return await upstream(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});}catch(e){if(e.status!==401||i)throw e;token=null;expires=0;}}}
+// Read-only catalog endpoints and non-purchasing quote endpoint only.
+async function prodAuth(){if(prodToken&&Date.now()<prodExpires)return prodToken;if(!prodPending)prodPending=(async()=>{const d=await upstream('/v1/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:process.env.TURN14_CLIENT_ID,client_secret:process.env.TURN14_CLIENT_SECRET})},'https://api.turn14.com');if(!d.access_token||!Number.isFinite(d.expires_in))throw fail('OAuth production invalid',502);prodToken=d.access_token;prodExpires=Date.now()+Math.max(0,d.expires_in-60)*1000;return prodToken})().finally(()=>prodPending=null);return prodPending;}
+async function prodApi(path,body){if(body?path!=='/v1/quote'||body.data?.environment!=='production'||process.env.MANAGER_PRODUCTION_QUOTES!=='true':!/^\/v1\/(inventory\/updates\?page=\d+&minutes=60|inventory\/\d+G?|brands|(?:items(?:\/data)?|pricing|inventory)\/brand\/\d+\?page=\d+)$/.test(path))throw fail('Production operation not allowed',403);for(let i=0;i<2;i++){const t=await prodAuth();try{return await upstream(path,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${t}`,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})},'https://api.turn14.com')}catch(e){if(e.status!==401||i)throw e;prodToken=null;prodExpires=0;}}}
+export async function productionCloudTick(){return automaticTick({connect:bulkConnect,api:prodApi})}
+export async function productionShippingHandler(event){return productionShipping(event,{connect:bulkConnect,api:prodApi})}
 const id=v=>{v=String(v??'').trim();if(!/^\d+G?$/i.test(v))throw fail('ID inválido');return v;};
 const field=(v,n,max,required=true)=>{v=String(v??'').trim();if((required&&!v)||v.length>max)throw fail(`Campo inválido: ${n}`);return v;};
 function databaseDiagnostic(e,stage){
@@ -105,7 +113,7 @@ async function bulkConnect(){
 }
 // Scheduled function only; no public HTTP action starts a worker tick.
 export async function cloudTick(){
- if(process.env.MANAGER_CLOUD_SYNC!=='true')return {status:'disabled'};
+ if(process.env.MANAGER_PRODUCTION_SYNC==='true'||process.env.MANAGER_CLOUD_SYNC!=='true')return {status:'disabled'};
  const deps={connect:bulkConnect,api,fail};
  const r=await bulk({action:'bulk_status'},deps);
  if(!r||r.status!=='running')return {status:'idle'};
@@ -122,6 +130,7 @@ export async function handler(event){
  if(b.action==='session_logout'){const r=response(200,{data:{logged_out:true}});r.headers['Set-Cookie']=cookie('',0);return r;}
  if(b.action==='session_status')return response(200,{data:{authenticated:true,persistent:sessionOK}});
  if(b.action==='session_login'){if(!passwordOK)throw fail('Contraseña requerida',401);const r=response(200,{data:{authenticated:true,persistent:true}});r.headers['Set-Cookie']=cookie(issue(secret));return r;}
+ if(typeof b.action==='string'&&b.action.startsWith('prod_')){try{return response(200,{data:await productionAction(b,{connect:bulkConnect,api:prodApi})})}catch(e){return response(e.status||503,{error:'Operación de producción no confirmada; consulta el estado',code:e.code||null})}}
  if(b.action==='bulk_step'&&process.env.MANAGER_CLOUD_SYNC==='true')return response(409,{error:'Worker cloud activo; use Actualizar'});
  if(b.action==='bulk_cloud_status')return response(200,{data:{enabled:process.env.MANAGER_CLOUD_SYNC==='true',pilot:'single_brand',environment:'test'}});
  if(typeof b.action==='string'&&b.action.startsWith('bulk_')){try{return response(200,{data:await bulk(b,{connect:bulkConnect,api,fail})});}catch(e){return response(e.status||503,{error:e.status?e.message:'Operación bulk no confirmada; actualizar estado antes de repetir',details:{code:e.code||'BULK_ERROR'}});}}
@@ -149,4 +158,4 @@ export async function handler(event){
 }
 
 export async function shippingHandler(event){return liveShipping(event,{api,connect:bulkConnect});}
-export async function purchaseHandler(event){const {purchaseValidation}=await import('./purchase-validation.mjs');return purchaseValidation(event,{api,connect:bulkConnect});}
+export async function purchaseHandler(event){return response(403,{error:'Purchase pilot paused'});}
