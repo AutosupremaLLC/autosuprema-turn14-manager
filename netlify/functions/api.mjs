@@ -14,7 +14,7 @@ async function reserve(block=0){
 }
 async function upstream(path,options={}){
  let permit=await reserve();if(!permit.allowed&&permit.retry_after<=1){await new Promise(r=>setTimeout(r,1100));permit=await reserve();}
- if(!permit.allowed)throw Object.assign(fail('Presupuesto API temporalmente agotado',429),{retryAfter:permit.retry_after});
+ if(!permit.allowed)throw Object.assign(fail('Presupuesto API temporalmente agotado',429),{retryAfter:permit.retry_after,localBudget:true});
  const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(18000)});
  if(r.status===429){const h=r.headers.get("retry-after");const seconds=h?(/^\d+$/.test(h)?Number(h):Math.ceil((Date.parse(h)-Date.now())/1000)):60;await reserve(Math.max(60,Math.min(86400,seconds||60)));}
  const raw=await r.text(); let data; try{data=JSON.parse(raw)}catch{data={message:raw.slice(0,2000)}}
