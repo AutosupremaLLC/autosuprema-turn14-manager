@@ -56,3 +56,9 @@ Upgrade from installed V0.6.1: deploy files only; no SQL migration. Missing/null
 Replace Manager files and redeploy. No SQL or AMS change. OPTIONS is handled before loading API/database code. Check response header X-AMS-Shipping-Version: 0.9.1. If OPTIONS still returns 401 without this header, inspect Netlify site protection or upstream authentication and function logs; do not disable protection indiscriminately. POST still requires Supabase authentication and admin RPC validation.
 
 V0.9.2: shipping diagnostics (structural logs, no credentials or customer address). No SQL changes.
+
+## V0.9.3
+Private quote API diagnostics now include sanitized status, title, pointer and detail. No SQL or AMS changes. Quote payload unchanged pending exact upstream error.
+
+## V0.9.4 Shipping
+Sandbox only. Corrects physical-store sales source, formats US phone, includes company for store pickup, consolidates item IDs, preserves country PR. One compatibility retry with state PR only for explicit HTTP 400 state rejection; not verified against live API. Retains sanitized upstream error diagnostics. No SQL or AMS changes. No order submission. Local tests: node --test tests/*.test.mjs.
