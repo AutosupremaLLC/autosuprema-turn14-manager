@@ -15,11 +15,12 @@ import {productionShipping} from './production-shipping.mjs';
 let prodToken,prodExpires=0,prodPending;
 const response=(statusCode,data)=>({statusCode,headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify(data)});
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
-async function reserve(block=0){
- const c=await bulkConnect();try{return (await c.query('SELECT catalog_private.manager_api_reserve($1,$2,$3) AS result',[Number(process.env.MANAGER_API_HOURLY_LIMIT||300),Number(process.env.MANAGER_API_DAILY_LIMIT||3000),block])).rows[0].result;}finally{await c.end().catch(()=>{});}
+async function reserve(block=0,kind="other"){
+ const c=await bulkConnect();try{return (await c.query('SELECT catalog_private.manager_api_reserve_v13($1,$2,$3,$4) AS result',[Number(process.env.MANAGER_API_HOURLY_LIMIT||4000),Number(process.env.MANAGER_API_DAILY_LIMIT||25000),block,kind])).rows[0].result;}finally{await c.end().catch(()=>{});}
 }
 async function upstream(path,options={},host=base){
- let permit=await reserve();if(!permit.allowed&&permit.retry_after<=1){await new Promise(r=>setTimeout(r,1100));permit=await reserve();}
+ const kind=path==='/v1/token'?'token':options.method==='GET'?'get':path==='/v1/quote'?'quote':'other';
+ let permit=await reserve(0,kind);for(let i=0;i<3&&!permit.allowed&&permit.retry_ms<=1000;i++){await new Promise(r=>setTimeout(r,Math.max(50,permit.retry_ms+30)));permit=await reserve(0,kind);}
  if(!permit.allowed)throw Object.assign(fail('Presupuesto API temporalmente agotado',429),{retryAfter:permit.retry_after,localBudget:true});
  const r=await fetch(host+path,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
  if(r.status===429){const h=r.headers.get("retry-after");const seconds=h?(/^\d+$/.test(h)?Number(h):Math.ceil((Date.parse(h)-Date.now())/1000)):60;await reserve(Math.max(60,Math.min(86400,seconds||60)));}
