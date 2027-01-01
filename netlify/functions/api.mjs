@@ -17,7 +17,7 @@ async function reserve(block=0){
 async function upstream(path,options={}){
  let permit=await reserve();if(!permit.allowed&&permit.retry_after<=1){await new Promise(r=>setTimeout(r,1100));permit=await reserve();}
  if(!permit.allowed)throw Object.assign(fail('Presupuesto API temporalmente agotado',429),{retryAfter:permit.retry_after,localBudget:true});
- const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(18000)});
+ const r=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});
  if(r.status===429){const h=r.headers.get("retry-after");const seconds=h?(/^\d+$/.test(h)?Number(h):Math.ceil((Date.parse(h)-Date.now())/1000)):60;await reserve(Math.max(60,Math.min(86400,seconds||60)));}
  const raw=await r.text(); let data; try{data=JSON.parse(raw)}catch{data={message:raw.slice(0,2000)}}
  if(!r.ok)throw Object.assign(fail(`Turn14 HTTP ${r.status}`,r.status),{retryAfter:(()=>{const h=r.headers.get('retry-after');return h?Math.max(0,Math.ceil(/^\d+$/.test(h)?Number(h):(Date.parse(h)-Date.now())/1000))||0:0})(),details:path==='/v1/token'?undefined:data}); return data;
@@ -102,6 +102,16 @@ async function bulkConnect(){
  const c=new pg.Client({connectionString:url,connectionTimeoutMillis:5000,statement_timeout:12000,query_timeout:14000,ssl:{ca:supabaseCA,rejectUnauthorized:true,servername:parsed.hostname}});
  try{await c.connect();const {rows:[r]}=await c.query("SELECT current_user='catalog_sync_writer' AS ok");if(!r.ok)throw fail('Rol inesperado',503);return c;}catch(e){await c.end().catch(()=>{});throw fail('Conexión Writer no disponible',503);}
 }
+// Scheduled function only; no public HTTP action starts a worker tick.
+export async function cloudTick(){
+ if(process.env.MANAGER_CLOUD_SYNC!=='true')return {status:'disabled'};
+ const deps={connect:bulkConnect,api,fail};
+ const r=await bulk({action:'bulk_status'},deps);
+ if(!r||r.status!=='running')return {status:'idle'};
+ if(r.total_brands>1)return {status:'pilot_single_brand_only'};
+ const x=await bulk({action:'bulk_step',confirm:'IMPORT_SANDBOX',run_id:r.id},deps);
+ return {status:'tick',run_id:r.id,committed:!!x.result,retry:!!x.retry_scheduled,finalized:!!x.finalization?.finalized};
+}
 export async function handler(event){
  if(event.httpMethod!=='POST')return response(405,{error:'POST requerido'});
  const secret=process.env.MANAGER_PASSWORD;if(!secret||secret.length<16||!process.env.TURN14_CLIENT_ID||!process.env.TURN14_CLIENT_SECRET)return response(503,{error:'Configura las tres variables de entorno; contraseña de 16 caracteres mínimo.'});
@@ -111,6 +121,8 @@ export async function handler(event){
  if(b.action==='session_logout'){const r=response(200,{data:{logged_out:true}});r.headers['Set-Cookie']=cookie('',0);return r;}
  if(b.action==='session_status')return response(200,{data:{authenticated:true,persistent:sessionOK}});
  if(b.action==='session_login'){if(!passwordOK)throw fail('Contraseña requerida',401);const r=response(200,{data:{authenticated:true,persistent:true}});r.headers['Set-Cookie']=cookie(issue(secret));return r;}
+ if(b.action==='bulk_step'&&process.env.MANAGER_CLOUD_SYNC==='true')return response(409,{error:'Worker cloud activo; use Actualizar'});
+ if(b.action==='bulk_cloud_status')return response(200,{data:{enabled:process.env.MANAGER_CLOUD_SYNC==='true',pilot:'single_brand',environment:'test'}});
  if(typeof b.action==='string'&&b.action.startsWith('bulk_')){try{return response(200,{data:await bulk(b,{connect:bulkConnect,api,fail})});}catch(e){return response(e.status||503,{error:e.status?e.message:'Operación bulk no confirmada; actualizar estado antes de repetir',details:{code:e.code||'BULK_ERROR'}});}}
  if (['enrichment_sample','enrichment_save','enrichment_status'].includes(b.action)) return response(200,{data:await enrichment(b,{connect:bulkConnect,api,fail})});
  if (['pricing_preview','pricing_simulate','pricing_rule_set'].includes(b.action)) return response(200,{data:await pricing(b,{connect:bulkConnect,fail})});
