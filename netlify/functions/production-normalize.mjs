@@ -27,7 +27,7 @@ export function normalizePage(stage,brand,page,response){
    return {item,warehouse,manufacturer:stock(a.manufacturer?.stock)};
   }
   if(r.type!=='ProductData'||['files','descriptions'].some(k=>r[k]!=null&&!Array.isArray(r[k])))throw Error('INVALID_MEDIA');
-  const photos=(r.files||[]).filter(x=>x?.type==='Image'&&(/^photo/i.test(x.media_content||'')||/^user \d+$/i.test(x.media_content||''))).sort((a,b)=>Number(b.media_content==='Photo - Primary')-Number(a.media_content==='Photo - Primary')).flatMap(x=>{const links=(Array.isArray(x.links)?x.links:[]).filter(l=>/^https:\/\/[a-z0-9.-]+\/[a-z0-9_./%~-]+\.(jpg|jpeg|png|webp)$/i.test(l?.url||''));return [links.find(l=>l.size==='L')?.url||links.find(l=>l.size==='M')?.url||links[0]?.url].filter(Boolean)});
+  const photos=(r.files||[]).filter(x=>x?.type==='Image'&&(/^photo/i.test(x.media_content||'')||/^user \d+$/i.test(x.media_content||''))).sort((a,b)=>Number(b.media_content==='Photo - Primary')-Number(a.media_content==='Photo - Primary')).flatMap(x=>{const links=(Array.isArray(x.links)?x.links:[]).filter(l=>/^https:\/\/[a-z0-9.-]+\/[a-z0-9_./%~-]+\.(jpg|jpeg|png|webp)$/i.test(l?.url||'')&&(l.size==='L'||(Number(l.width)>=600&&Number(l.height)>=600)));return [links.sort((a,b)=>(Number(b.width)*Number(b.height)||0)-(Number(a.width)*Number(a.height)||0)||(['L','M','S'].indexOf(a.size)+3)%3-(['L','M','S'].indexOf(b.size)+3)%3)[0]?.url].filter(Boolean)});
   return {item,photos:[...new Set(photos)].slice(0,8),detail:safeText((r.descriptions||[]).find(x=>x?.type==='Market Description')?.description||(r.descriptions||[])[0]?.description,4000)};
  });return {total,rows};
 }

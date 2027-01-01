@@ -1,0 +1,7 @@
+V1.6 Smart Catalog Mobile
+1. Pause production import and wait for active lease to finish; save progress and backup.
+2. Run sql/smart_catalog_v16.sql once after V1.5.
+3. Set MANAGER_QUOTE_ENV=sandbox in Netlify Functions Production. Preserve existing variables.
+4. Deploy Manager, then AMS V2.5.2. Resume existing run (do not start new run).
+5. Test 30-0500 quote, RSHRS-91153+56 HD, sales login on mobile. Sandbox shipping is an estimate, not a guaranteed production rate. No order submission.
+61 local tests passed; live API, SQL migration and mobile device tests pending. Shared rate limiter retained; no strict commercial priority scheduler implemented. Unknown stock remains unverified, not zero.
